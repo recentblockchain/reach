@@ -31,6 +31,7 @@ const viewNames = {
   capstone: "Capstone Project",
   progress: "Progress"
 };
+const moduleRouteViews = new Set(["modules", "assessments", "coach", "activities"]);
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -428,7 +429,7 @@ function navigate(view, moduleId = null) {
   else if (moduleId) state.selectedModuleId = moduleId;
   if (view === "assessments") state.assessmentResult = null;
   const moduleIndex = courseModules().findIndex(module => module.id === state.selectedModuleId);
-  const route = view === "modules" && moduleIndex >= 0 ? `${view}/${moduleIndex + 1}` : view;
+  const route = moduleRouteViews.has(view) && moduleIndex >= 0 ? `${view}/${moduleIndex + 1}` : view;
   history.replaceState(null, "", `#${route}`);
   document.querySelector("#sidebar").classList.remove("open");
   render();
@@ -444,9 +445,9 @@ function applyRouteFromHash() {
     return;
   }
   state.view = view;
-  if (view !== "modules") return;
+  if (!moduleRouteViews.has(view)) return;
   if (!moduleReference) {
-    state.selectedModuleId = null;
+    if (view === "modules") state.selectedModuleId = null;
     return;
   }
   const module = /^\d+$/.test(moduleReference)
