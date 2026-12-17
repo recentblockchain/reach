@@ -1,0 +1,17 @@
+{
+  "name": "reach-responsible-education-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "REACH: Responsible Education through Adaptive and Collaborative Human-AI Learning.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "officeparser": "8.4.0"
+  }
+}
