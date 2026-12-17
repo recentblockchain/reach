@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: reach-classroom
+    runtime: node
+    plan: 0.5c-512mb
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: reach-course-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 24.24.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: REACH_ALLOWED_ORIGINS
+        value: https://recentblockchain.github.io
+      - key: TLT_INSTRUCTOR_CODE
+        generateValue: true

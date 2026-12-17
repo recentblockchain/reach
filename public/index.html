@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#12345a">
   <title>REACH – Responsible Education through Adaptive and Collaborative Human-AI Learning</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./reach-config.js"></script>
+  <script src="./app.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -58,28 +59,41 @@
     <form method="dialog" class="dialog-close-row"><button class="icon-button" aria-label="Close dialog">×</button></form>
     <div class="dialog-header">
       <span class="eyebrow">INSTRUCTOR WORKSPACE</span>
-      <h2>Publish course materials</h2>
-      <p>Upload selected course content. REACH extracts text on this computer, organizes it into modules, and makes it available to students on this classroom network.</p>
+      <h2>Set up the course in two steps</h2>
+      <p>Publish the syllabus first so REACH can establish the course identity and learning plan. Then upload course materials to build the student modules.</p>
     </div>
     <form id="course-form" class="course-form">
       <div class="form-grid">
-        <label>Course title<input name="title" required maxlength="120" placeholder="e.g. Data Science and Machine Learning"></label>
-        <label>Course code<input name="courseCode" maxlength="40" placeholder="e.g. CMPSC 348"></label>
+        <label>Course title <span class="muted">(optional; inferred from syllabus)</span><input name="title" maxlength="120" placeholder="Leave blank to infer from the syllabus"></label>
+        <label>Course code <span class="muted">(optional; inferred from syllabus)</span><input name="courseCode" maxlength="40" placeholder="Leave blank to infer from the syllabus"></label>
         <label>Instructor name<input name="instructor" maxlength="100" placeholder="Optional"></label>
         <label>Instructor upload code<input name="code" required autocomplete="off" placeholder="Shown in the server terminal"></label>
       </div>
-      <label>Course description<textarea name="description" rows="2" maxlength="1200" placeholder="A short overview for students"></textarea></label>
-      <label>Learning objectives <span class="muted">(one per line)</span><textarea name="objectives" rows="3" placeholder="Explain the core ideas in this course&#10;Apply concepts to a new example"></textarea></label>
-      <label>Course schedule and milestones <span class="muted">(one per line)</span><textarea name="courseSchedule" rows="3" maxlength="3000" placeholder="Week 1 · Introductions and course foundations&#10;Week 2 · Data and evidence"></textarea></label>
-      <label>Assessment requirements<textarea name="assessmentRequirements" rows="2" maxlength="3000" placeholder="Instructions for written, voice, or other assessment formats"></textarea></label>
-      <label>Grading criteria<textarea name="gradingCriteria" rows="2" maxlength="3000" placeholder="Optional instructor-published grading criteria"></textarea></label>
-      <label class="upload-zone" for="course-files">
-        <span class="upload-icon">↑</span><strong>Choose course content</strong>
-        <span>PDF, DOCX, PPTX, XLSX, ODT, ODP, ODS, EPUB, RTF, HTML, Markdown, CSV, or TXT · 8 MB per file</span>
-        <input id="course-files" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.epub,.rtf,.html,.htm,.md,.csv,.txt">
-      </label>
-      <div id="selected-files" class="selected-files" aria-live="polite">No files selected</div>
-      <div class="form-actions"><span class="form-help">Publishing replaces the course currently shown to students.</span><button class="button button-primary" type="submit" id="publish-course">Extract and publish</button></div>
+      <section class="upload-step" id="syllabus-step">
+        <div class="upload-step-heading"><span class="tag blue">STEP 1</span><div><h3>Publish the course syllabus</h3><p>REACH uses this file to set the course title, objectives, schedule, and assessment expectations.</p></div></div>
+        <label>Course description<textarea name="description" rows="2" maxlength="1200" placeholder="A short overview for students"></textarea></label>
+        <label>Learning objectives <span class="muted">(one per line)</span><textarea name="objectives" rows="3" placeholder="Explain the core ideas in this course&#10;Apply concepts to a new example"></textarea></label>
+        <label>Course schedule and milestones <span class="muted">(one per line)</span><textarea name="courseSchedule" rows="3" maxlength="3000" placeholder="Week 1 · Introductions and course foundations&#10;Week 2 · Data and evidence"></textarea></label>
+        <label>Assessment requirements<textarea name="assessmentRequirements" rows="2" maxlength="3000" placeholder="Instructions for written, voice, or other assessment formats"></textarea></label>
+        <label>Grading criteria<textarea name="gradingCriteria" rows="2" maxlength="3000" placeholder="Optional instructor-published grading criteria"></textarea></label>
+        <label class="upload-zone" for="syllabus-file">
+          <span class="upload-icon">↑</span><strong>Choose the course syllabus</strong>
+          <span>One PDF, DOCX, PPTX, XLSX, ODT, ODP, ODS, EPUB, RTF, HTML, Markdown, CSV, or TXT · 8 MB maximum</span>
+          <input id="syllabus-file" type="file" accept=".pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.epub,.rtf,.html,.htm,.md,.csv,.txt">
+        </label>
+        <div id="selected-syllabus" class="selected-files" aria-live="polite">No syllabus selected</div>
+        <div class="form-actions"><span class="form-help" id="syllabus-form-help">Required before course materials can be published.</span><button class="button button-primary" type="submit" id="publish-syllabus" data-stage="syllabus">Publish syllabus</button></div>
+      </section>
+      <section class="upload-step is-locked" id="materials-step" aria-disabled="true">
+        <div class="upload-step-heading"><span class="tag">STEP 2</span><div><h3>Publish course materials</h3><p>Only these files become student modules. Publishing replaces the current module list.</p></div></div>
+        <label class="upload-zone" for="course-files">
+          <span class="upload-icon">↑</span><strong>Choose course content</strong>
+          <span>PDF, DOCX, PPTX, XLSX, ODT, ODP, ODS, EPUB, RTF, HTML, Markdown, CSV, or TXT · 8 MB per file</span>
+          <input id="course-files" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.epub,.rtf,.html,.htm,.md,.csv,.txt" disabled>
+        </label>
+        <div id="selected-files" class="selected-files" aria-live="polite">Publish a syllabus first</div>
+        <div class="form-actions"><span class="form-help" id="materials-form-help">Publish the syllabus to unlock course materials.</span><button class="button button-primary" type="submit" id="publish-course" data-stage="materials" disabled>Publish course materials</button></div>
+      </section>
     </form>
   </dialog>
 </body>

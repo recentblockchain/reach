@@ -16,33 +16,20 @@ const ALLOWED_EXTENSIONS = new Set([
   ".odt", ".pdf", ".pptx", ".rtf", ".txt", ".xlsx"
 ]);
 
-const sampleCourse = {
-  title: "Data Science & Machine Learning",
-  courseCode: "CMPSC 348",
-  instructor: "Course Instructor",
-  description: "A sample course space. Instructors can replace this sample by uploading their own course materials.",
-  courseSchedule: "Course modules are available in the published sequence.",
-  gradingCriteria: "No grading criteria have been configured. Confirm course expectations with your instructor.",
-  assessmentRequirements: "Sample practice activities are ungraded. Confirm assessment requirements with your instructor.",
-  objectives: [
-    "Describe a data science workflow and its stages.",
-    "Choose appropriate ways to inspect, prepare, and model data.",
-    "Explain model results and limitations using course evidence."
-  ],
-  modules: [
-    {
-      id: "getting-started",
-      title: "Getting started with data science",
-      source: "Sample course",
-      content: "Data science combines domain knowledge, programming, and statistical reasoning to learn from data.\n\nA typical project defines a question, collects and inspects data, prepares the data, builds a model, evaluates results, and communicates limitations.\n\nExploratory data analysis uses summaries and visualizations to identify patterns, missing values, unusual observations, and relationships that may guide later decisions."
-    },
-    {
-      id: "learning-from-data",
-      title: "Learning from data",
-      source: "Sample course",
-      content: "Supervised learning uses examples with known outcomes. Classification predicts a category, while regression predicts a numeric value.\n\nUnsupervised learning looks for structure in examples without known outcome labels. Clustering groups observations by similarity, but the groups still need interpretation in the application domain.\n\nA model should be evaluated on data that was not used to fit it. A useful metric depends on the decision being made and the consequences of different errors."
-    }
-  ]
+const emptyCourse = {
+  title: "",
+  courseCode: "",
+  instructor: "",
+  description: "",
+  courseSchedule: "",
+  gradingCriteria: "",
+  assessmentRequirements: "",
+  objectives: [],
+  syllabusText: "",
+  syllabusSource: "",
+  modules: [],
+  metadataSources: {},
+  updatedAt: ""
 };
 
 const mimeTypes = {
@@ -129,6 +116,110 @@ function splitDocument(text, fileName) {
     source: fileName,
     content: section.content.slice(0, MAX_DOCUMENT_CHARS)
   }));
+}
+
+function syllabusMetadata(documents) {
+  const fieldLabels = new Map([
+    ["course title", "title"], ["course name", "title"], ["title", "title"], ["course", "title"],
+    ["course code", "courseCode"], ["course number", "courseCode"],
+    ["instructor", "instructor"], ["instructor name", "instructor"],
+    ["description", "description"], ["course description", "description"],
+    ["objectives", "objectives"], ["course objectives", "objectives"],
+    ["learning objectives", "objectives"], ["course learning objectives", "objectives"],
+    ["learning outcomes", "objectives"], ["course outcomes", "objectives"],
+    ["schedule", "courseSchedule"], ["course schedule", "courseSchedule"],
+    ["course calendar", "courseSchedule"], ["weekly schedule", "courseSchedule"],
+    ["assessment", "assessmentRequirements"], ["assessments", "assessmentRequirements"],
+    ["assessment requirements", "assessmentRequirements"],
+    ["grading", "gradingCriteria"], ["grading criteria", "gradingCriteria"],
+    ["grade breakdown", "gradingCriteria"], ["evaluation criteria", "gradingCriteria"]
+  ]);
+  const result = {};
+  const orderedDocuments = [...documents].sort((a, b) =>
+    Number(/syllabus/i.test(b.fileName)) - Number(/syllabus/i.test(a.fileName))
+  );
+
+  for (const document of orderedDocuments) {
+    let activeField = "";
+    let activeLines = [];
+    const flush = () => {
+      if (activeField && !result[activeField]) {
+        const value = activeLines.join("\n").trim();
+        if (value) result[activeField] = value;
+      }
+      activeField = "";
+      activeLines = [];
+    };
+
+    for (const rawLine of document.text.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) {
+        if (activeField && activeLines.length) activeLines.push("");
+        continue;
+      }
+      const heading = line.replace(/^#{1,6}\s*/, "").replace(/\*\*/g, "").trim();
+      const colon = heading.indexOf(":");
+      const label = (colon < 0 ? heading : heading.slice(0, colon)).trim().toLowerCase();
+      const field = fieldLabels.get(label);
+      if (field) {
+        flush();
+        const inlineValue = colon < 0 ? "" : heading.slice(colon + 1).trim();
+        if (["title", "courseCode", "instructor"].includes(field)) {
+          if (inlineValue && !result[field]) result[field] = inlineValue;
+          else if (!result[field]) activeField = field;
+        } else {
+          activeField = field;
+          if (inlineValue) activeLines.push(inlineValue);
+        }
+        continue;
+      }
+      if (/^#{1,6}\s/.test(line)) {
+        flush();
+        continue;
+      }
+      if (["title", "courseCode", "instructor"].includes(activeField)) {
+        activeLines.push(line);
+        flush();
+        continue;
+      }
+      if (activeField) activeLines.push(line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, ""));
+    }
+    flush();
+  }
+  if (!result.courseCode) {
+    const courseCode = orderedDocuments.map(item => item.text).join("\n").match(/\b[A-Z]{2,8}[- ]?\d{2,4}[A-Z]?\b/);
+    if (courseCode) result.courseCode = courseCode[0].replace(/\s+/g, " ").trim();
+  }
+  return result;
+}
+
+function titleFromFileName(fileName) {
+  const title = path.basename(fileName, path.extname(fileName))
+    .replace(/[_-]+/g, " ")
+    .replace(/\b(syllabus|course materials?|course content|notes)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return title.slice(0, 120);
+}
+
+function resolveCourseField(body, field, existingCourse, inferred, maxLength, hasUploads) {
+  const entered = String(body[field] ?? "").trim();
+  const oldValue = Array.isArray(existingCourse[field])
+    ? existingCourse[field].join("\n")
+    : String(existingCourse[field] ?? "").trim();
+  const inferredValue = String(inferred[field] ?? "").trim();
+  const oldSource = existingCourse.metadataSources?.[field] || (oldValue ? "instructor" : "");
+  if (entered !== oldValue) {
+    if (entered) return { value: entered.slice(0, maxLength), source: "instructor" };
+    if (hasUploads && inferredValue) return { value: inferredValue.slice(0, maxLength), source: "syllabus" };
+    return { value: "", source: "" };
+  }
+  if (hasUploads && inferredValue && oldSource !== "instructor") {
+    return { value: inferredValue.slice(0, maxLength), source: "syllabus" };
+  }
+  if (oldValue) return { value: oldValue.slice(0, maxLength), source: oldSource };
+  if (inferredValue) return { value: inferredValue.slice(0, maxLength), source: "syllabus" };
+  return { value: "", source: "" };
 }
 
 async function extractText(fileName, base64) {
@@ -251,8 +342,9 @@ async function coachReply({ question, module, passages, aiConfig }) {
 }
 
 export function createAppServer({
-  dataDir = path.join(ROOT, "data"),
-  instructorCode = process.env.TLT_INSTRUCTOR_CODE || randomBytes(6).toString("hex"),
+  dataDir = process.env.DATA_DIR || path.join(ROOT, "data"),
+  instructorCode = process.env.TLT_INSTRUCTOR_CODE || randomBytes(24).toString("hex"),
+  allowedOrigins = (process.env.REACH_ALLOWED_ORIGINS || "").split(",").map(origin => origin.trim()).filter(Boolean),
   aiConfig = {
     baseUrl: process.env.TLT_AI_BASE_URL || "",
     model: process.env.TLT_AI_MODEL || "",
@@ -260,15 +352,27 @@ export function createAppServer({
   }
 } = {}) {
   const coursePath = path.join(dataDir, "course.json");
+  const allowedOriginSet = new Set(allowedOrigins);
 
   async function getCourse() {
     try {
-      return JSON.parse(await readFile(coursePath, "utf8"));
+      const storedCourse = JSON.parse(await readFile(coursePath, "utf8"));
+      return {
+        ...emptyCourse,
+        ...storedCourse,
+        objectives: Array.isArray(storedCourse.objectives) ? storedCourse.objectives : [],
+        syllabusText: typeof storedCourse.syllabusText === "string" ? storedCourse.syllabusText : "",
+        syllabusSource: typeof storedCourse.syllabusSource === "string" ? storedCourse.syllabusSource : "",
+        modules: Array.isArray(storedCourse.modules) ? storedCourse.modules : [],
+        metadataSources: storedCourse.metadataSources && typeof storedCourse.metadataSources === "object"
+          ? storedCourse.metadataSources
+          : {}
+      };
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       await mkdir(dataDir, { recursive: true });
-      await writeFile(coursePath, JSON.stringify(sampleCourse, null, 2), "utf8");
-      return sampleCourse;
+      await writeFile(coursePath, JSON.stringify(emptyCourse, null, 2), "utf8");
+      return emptyCourse;
     }
   }
 
@@ -277,6 +381,25 @@ export function createAppServer({
     server: createHttpServer(async (request, response) => {
       try {
         const url = new URL(request.url, "http://localhost");
+        const origin = request.headers.origin;
+        const originAllowed = Boolean(origin && allowedOriginSet.has(origin));
+        if (originAllowed) {
+          response.setHeader("access-control-allow-origin", origin);
+          response.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+          response.setHeader("access-control-allow-headers", "Content-Type, X-Instructor-Code");
+          response.setHeader("access-control-max-age", "600");
+          response.setHeader("vary", "Origin");
+        }
+        if (request.method === "OPTIONS") {
+          if (!originAllowed || !["/api/config", "/api/course", "/api/coach"].includes(url.pathname)) {
+            return jsonResponse(response, 403, { error: "Cross-origin request is not allowed." });
+          }
+          response.writeHead(204);
+          return response.end();
+        }
+        if (request.method === "GET" && url.pathname === "/health") {
+          return jsonResponse(response, 200, { status: "ok" });
+        }
         if (request.method === "GET" && url.pathname === "/api/config") {
           return jsonResponse(response, 200, {
             aiReady: Boolean(aiConfig.baseUrl && aiConfig.model),
@@ -294,14 +417,35 @@ export function createAppServer({
           if (!body || typeof body !== "object" || Array.isArray(body)) {
             return jsonResponse(response, 400, { error: "Course details must be sent as a JSON object." });
           }
-          const title = String(body.title ?? "").trim().slice(0, 120);
-          const courseCode = String(body.courseCode ?? "").trim().slice(0, 40);
-          if (!title) return jsonResponse(response, 400, { error: "Enter a course title before publishing." });
-          if (!Array.isArray(body.files) || body.files.length < 1 || body.files.length > 20) {
-            return jsonResponse(response, 400, { error: "Choose between 1 and 20 course files." });
+          if (!Array.isArray(body.files) || body.files.length > 20) {
+            return jsonResponse(response, 400, { error: "Choose up to 20 course files." });
+          }
+          const stage = body.stage ?? "legacy";
+          if (!["syllabus", "materials", "legacy"].includes(stage)) {
+            return jsonResponse(response, 400, { error: "Choose either the syllabus or course-materials publishing step." });
+          }
+          const existingCourse = await getCourse();
+          const hasUploads = body.files.length > 0;
+          if (stage === "syllabus" && body.files.length > 1) {
+            return jsonResponse(response, 400, { error: "Upload one syllabus file at a time." });
+          }
+          if (stage === "syllabus" && !hasUploads && !existingCourse.syllabusSource) {
+            return jsonResponse(response, 400, { error: "Upload a syllabus before publishing course details." });
+          }
+          if (stage === "materials" && !existingCourse.syllabusSource) {
+            return jsonResponse(response, 409, { error: "Publish the course syllabus before uploading course materials." });
+          }
+          if (stage === "materials" && !hasUploads) {
+            return jsonResponse(response, 400, { error: "Choose at least one course-material file." });
+          }
+          if (stage === "legacy" && !hasUploads && !existingCourse.modules.length) {
+            return jsonResponse(response, 400, { error: "Choose at least one course file before publishing the first course." });
           }
           let totalBytes = 0;
-          const modules = [];
+          const modules = stage === "syllabus" || !hasUploads
+            ? [...existingCourse.modules]
+            : [];
+          const documents = [];
           for (const file of body.files) {
             if (!file || typeof file !== "object" || Array.isArray(file)) {
               return jsonResponse(response, 400, { error: "Each course upload must include a file name and file content." });
@@ -314,26 +458,66 @@ export function createAppServer({
               return jsonResponse(response, 413, { error: "The combined upload is over 32 MB." });
             }
             const text = await extractText(name, encoded);
-            modules.push(...splitDocument(text, name));
+            documents.push({ fileName: name, text });
+            if (stage !== "syllabus") modules.push(...splitDocument(text, name));
             if (modules.length > 40) {
               return jsonResponse(response, 400, { error: "Uploads produced more than 40 sections. Split the material into fewer documents." });
             }
           }
+          const inferred = stage === "materials" ? {} : syllabusMetadata(documents);
+          const syllabusFile = stage === "syllabus"
+            ? documents[0]
+            : stage === "legacy"
+              ? documents.find(item => /syllabus/i.test(item.fileName)) ?? documents[0]
+              : undefined;
+          const fieldLimits = {
+            title: 120,
+            courseCode: 40,
+            instructor: 100,
+            description: 1_200,
+            courseSchedule: 3_000,
+            gradingCriteria: 3_000,
+            assessmentRequirements: 3_000,
+            objectives: 3_000
+          };
+          const fieldValues = Object.fromEntries(Object.entries(fieldLimits).map(([field, maxLength]) => [
+            field,
+            stage === "materials"
+              ? { value: field === "objectives" ? (existingCourse.objectives ?? []).join("\n") : existingCourse[field] ?? "", source: existingCourse.metadataSources?.[field] ?? "" }
+              : resolveCourseField(body, field, existingCourse, inferred, maxLength, hasUploads)
+          ]));
+          if (!fieldValues.title.value) {
+            fieldValues.title.value = (syllabusFile ? titleFromFileName(syllabusFile.fileName) : "") || existingCourse.title || "Uploaded Course";
+            fieldValues.title.source = syllabusFile ? "filename" : existingCourse.metadataSources?.title || "fallback";
+          }
+          const syllabusText = stage === "syllabus" && syllabusFile
+            ? syllabusFile.text
+            : stage === "legacy" && syllabusFile
+              ? syllabusFile.text
+              : existingCourse.syllabusText ?? "";
+          const syllabusSource = syllabusFile && stage !== "materials"
+            ? syllabusFile.fileName
+            : existingCourse.syllabusSource ?? "";
           const course = {
-            title,
-            courseCode,
-            instructor: String(body.instructor ?? "").trim().slice(0, 100) || "Course Instructor",
-            description: String(body.description ?? "").trim().slice(0, 1_200),
-            courseSchedule: String(body.courseSchedule ?? "").trim().slice(0, 3_000),
-            gradingCriteria: String(body.gradingCriteria ?? "").trim().slice(0, 3_000),
-            assessmentRequirements: String(body.assessmentRequirements ?? "").trim().slice(0, 3_000),
-            objectives: String(body.objectives ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 12),
+            title: fieldValues.title.value,
+            courseCode: fieldValues.courseCode.value,
+            instructor: fieldValues.instructor.value,
+            description: fieldValues.description.value,
+            courseSchedule: fieldValues.courseSchedule.value,
+            gradingCriteria: fieldValues.gradingCriteria.value,
+            assessmentRequirements: fieldValues.assessmentRequirements.value,
+            objectives: String(fieldValues.objectives.value).split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 12),
+            syllabusText,
+            syllabusSource,
             modules: modules.map((module, index) => ({
               id: `${slug(module.title)}-${index + 1}`,
               title: module.title,
               source: module.source,
               content: module.content.slice(0, MAX_DOCUMENT_CHARS)
             })),
+            metadataSources: stage === "materials"
+              ? existingCourse.metadataSources ?? {}
+              : Object.fromEntries(Object.entries(fieldValues).map(([field, value]) => [field, value.source])),
             updatedAt: new Date().toISOString()
           };
           await mkdir(dataDir, { recursive: true });
@@ -359,7 +543,9 @@ export function createAppServer({
           });
         }
 
-        const requestedPath = url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname);
+        const requestedPath = ["/", "/reach.html"].includes(url.pathname)
+          ? "/index.html"
+          : decodeURIComponent(url.pathname);
         const filePath = path.resolve(PUBLIC_DIR, `.${requestedPath}`);
         if (!filePath.startsWith(`${PUBLIC_DIR}${path.sep}`)) {
           return jsonResponse(response, 400, { error: "Invalid path." });
@@ -393,14 +579,22 @@ export function createAppServer({
 
 function printAccessInfo(port, instructorCode) {
   console.log(`\nREACH – Responsible Education through Adaptive and Collaborative Human-AI Learning`);
+  if (process.env.NODE_ENV === "production") {
+    console.log("Instructor upload code is managed in the hosting environment.");
+    console.log("Open the hosted service URL and append /reach.html for the student and instructor app.");
+    return;
+  }
   console.log(`Instructor upload code: ${instructorCode}`);
-  console.log(`Instructor access: http://localhost:${port}/`);
+  console.log(`Instructor access: http://localhost:${port}/reach.html`);
   const addresses = Object.values(networkInterfaces()).flat().filter(item => item && item.family === "IPv4" && !item.internal);
-  for (const item of addresses) console.log(`Student link (same network): http://${item.address}:${port}/`);
+  for (const item of addresses) console.log(`Student link (same network): http://${item.address}:${port}/reach.html`);
   console.log("Keep this service on a trusted classroom network. Student progress stays in each browser.");
 }
 
 async function startServer() {
+  if (process.env.NODE_ENV === "production" && !process.env.TLT_INSTRUCTOR_CODE) {
+    throw new Error("Set TLT_INSTRUCTOR_CODE in the hosting environment before starting REACH in production.");
+  }
   const appServer = createAppServer();
   const port = Number(process.env.PORT) || 4173;
   await new Promise((resolve, reject) => {
@@ -409,7 +603,9 @@ async function startServer() {
   });
   const actualPort = appServer.server.address().port;
   printAccessInfo(actualPort, appServer.instructorCode);
-  if (!process.env.TLT_INSTRUCTOR_CODE) console.log("For a persistent code, set TLT_INSTRUCTOR_CODE before starting the server.");
+  if (!process.env.TLT_INSTRUCTOR_CODE && process.env.NODE_ENV !== "production") {
+    console.log("For a persistent code, set TLT_INSTRUCTOR_CODE before starting the server.");
+  }
   return appServer.server;
 }
 
