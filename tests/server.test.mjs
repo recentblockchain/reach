@@ -33,7 +33,11 @@ function makePdf(content) {
 
 before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), "tlt-test-"));
-  const app = createAppServer({ dataDir, instructorCode: "test-instructor-code" });
+  const app = createAppServer({
+    dataDir,
+    instructorCode: "test-instructor-code",
+    allowedOrigins: ["https://recentblockchain.github.io"]
+  });
   server = app.server;
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -66,6 +70,35 @@ test("provides a health endpoint for hosted service monitoring", async () => {
   const response = await fetch(`${baseUrl}/health`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "ok" });
+});
+
+test("allows only the configured GitHub Pages origin to call the API", async () => {
+  const origin = "https://recentblockchain.github.io";
+  const preflight = await fetch(`${baseUrl}/api/course`, {
+    method: "OPTIONS",
+    headers: {
+      origin,
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "content-type,x-instructor-code"
+    }
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  assert.match(preflight.headers.get("access-control-allow-headers"), /x-instructor-code/i);
+
+  const response = await fetch(`${baseUrl}/api/course`, { headers: { origin } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), origin);
+
+  const denied = await fetch(`${baseUrl}/api/course`, {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://untrusted.example",
+      "access-control-request-method": "POST"
+    }
+  });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get("access-control-allow-origin"), null);
 });
 
 test("requires the instructor code before publishing course content", async () => {

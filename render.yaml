@@ -17,5 +17,7 @@ services:
         value: 24.24.0
       - key: DATA_DIR
         value: /var/data
+      - key: REACH_ALLOWED_ORIGINS
+        value: https://recentblockchain.github.io
       - key: TLT_INSTRUCTOR_CODE
         generateValue: true

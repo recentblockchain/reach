@@ -16,6 +16,11 @@ const state = {
 };
 const productTitle = "REACH – Responsible Education through Adaptive and Collaborative Human-AI Learning";
 
+function apiUrl(path) {
+  const base = (window.REACH_API_BASE_URL ?? "").replace(/\/+$/, "");
+  return `${base}${path}`;
+}
+
 const viewNames = {
   dashboard: "Dashboard",
   syllabus: "Syllabus",
@@ -396,7 +401,7 @@ async function refreshPublishedCourse() {
   if (document.visibilityState === "hidden" || document.querySelector("#course-dialog").open) return;
   if (document.activeElement?.matches("input, textarea, select")) return;
   try {
-    const response = await fetch("/api/course", { cache: "no-store" });
+    const response = await fetch(apiUrl("/api/course"), { cache: "no-store" });
     if (!response.ok) throw new Error("Course refresh failed.");
     const latest = await response.json();
     const currentVersion = state.course?.updatedAt || JSON.stringify(state.course);
@@ -529,7 +534,7 @@ async function publishCourse(event) {
       contentBase64: bytesToBase64(new Uint8Array(await file.arrayBuffer()))
     })));
     const values = Object.fromEntries(new FormData(form).entries());
-    const response = await fetch("/api/course", {
+    const response = await fetch(apiUrl("/api/course"), {
       method: "POST",
       headers: { "content-type": "application/json", "x-instructor-code": values.code },
       body: JSON.stringify({ ...values, files: encodedFiles })
@@ -640,7 +645,7 @@ async function sendCoachMessage(event) {
   messages.scrollTop = messages.scrollHeight;
   document.querySelector("#coach-send").disabled = true;
   try {
-    const response = await fetch("/api/coach", {
+    const response = await fetch(apiUrl("/api/coach"), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ question, moduleId })
@@ -761,7 +766,10 @@ async function initialize() {
   nameInput.value = localStorage.getItem("tlt.studentName") || "Learner";
   state.progress = loadProgress();
   try {
-    const [configResponse, courseResponse] = await Promise.all([fetch("/api/config"), fetch("/api/course")]);
+    const [configResponse, courseResponse] = await Promise.all([
+      fetch(apiUrl("/api/config")),
+      fetch(apiUrl("/api/course"))
+    ]);
     if (!configResponse.ok || !courseResponse.ok) throw new Error("The REACH classroom service did not respond.");
     state.config = await configResponse.json();
     state.course = await courseResponse.json();

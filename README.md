@@ -1,6 +1,6 @@
 # REACH – Responsible Education through Adaptive and Collaborative Human-AI Learning
 
-REACH is a classroom-network learning app. An instructor publishes course materials from a browser; students use the shared course workspace for modules, source-linked study prompts, low-stakes practice, activities, and syllabus-aligned project milestones. It starts with an empty course space so the workspace reflects the instructor's uploaded materials.
+REACH is a classroom learning app for a trusted local network or a hosted service. An instructor publishes course materials from a browser; students use the shared course workspace for modules, source-linked study prompts, low-stakes practice, activities, and syllabus-aligned project milestones. It starts with an empty course space so the workspace reflects the instructor's uploaded materials.
 
 ## Run on Windows
 
@@ -26,7 +26,7 @@ If the port is in use, set a different port before starting, for example `$env:P
 
 Upload up to 20 files, 8 MB each and 30 MB total. Text is extracted locally on the classroom computer from PDF, DOCX, PPTX, XLSX, ODT, ODP, ODS, EPUB, RTF, HTML, Markdown, CSV, and TXT. Password-protected or scanned/image-only files need to be unlocked or OCR-processed before upload. The app does not execute uploaded code.
 
-Published text is stored in `data/course.json` for local runs or `$DATA_DIR/course.json` on a hosted service. Keep the course file private and back it up if you need to preserve a course. Students' names, progress, reflections, and practice activity are stored in that student's browser only; they are not sent to the server or instructor. GitHub Pages is static hosting and cannot receive or share live instructor uploads; use the classroom server or hosted Render link to give students the same updated course. REACH is a pilot classroom app, not an LMS, gradebook, or account system.
+Published text is stored in `data/course.json` for local runs or `$DATA_DIR/course.json` on a hosted service. Keep the course file private and back it up if you need to preserve a course. Students' names, progress, reflections, and practice activity are stored in that student's browser only; they are not sent to the server or instructor. GitHub Pages alone cannot receive or share live instructor uploads. It can remain the student-facing URL when its static front end is configured to call the Render backend described below. REACH is a pilot classroom app, not an LMS, gradebook, or account system.
 
 ## Deploy to Render
 
@@ -35,7 +35,8 @@ The root `render.yaml` defines a Node web service, a persistent disk at `/var/da
 1. Push the REACH app source to a GitHub repository.
 2. In Render, create a **Blueprint** from that repository and review the service and disk plan before applying it. Render persistent disks require a paid service plan; check the current price in your account.
 3. After the first deploy, open the service's **Environment** settings to retrieve `TLT_INSTRUCTOR_CODE`. The production server deliberately does not print this secret in its logs. Share the code only with the instructor.
-4. Share `https://reach-classroom.onrender.com/reach.html` with students. Numbered links such as `/reach.html#modules/1` open the current first module.
+4. Verify the service is healthy at `/health`, then use `https://reach-classroom.onrender.com/reach.html` for the first live test. Numbered links such as `/reach.html#modules/1` open the current first module.
+5. To preserve the existing GitHub Pages student URL, publish the app front-end files from `public` to the `gh-pages` branch and set that branch's `reach-config.js` to the Render service origin. The Render Blueprint already allows the `https://recentblockchain.github.io` origin. Do this only after the backend is healthy; until then, use the Render URL.
 
 Uploaded course content is stored on the persistent disk and survives service restarts and deploys. The app is publicly accessible to anyone with the service URL; the instructor code protects course replacement, not reading published content. Use HTTPS and do not publish student records or restricted materials. See Render's [Blueprint](https://render.com/docs/blueprint-spec), [disk](https://render.com/docs/disks), and [Node version](https://render.com/docs/node-version) documentation for current platform details.
 

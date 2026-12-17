@@ -342,6 +342,7 @@ async function coachReply({ question, module, passages, aiConfig }) {
 export function createAppServer({
   dataDir = process.env.DATA_DIR || path.join(ROOT, "data"),
   instructorCode = process.env.TLT_INSTRUCTOR_CODE || randomBytes(24).toString("hex"),
+  allowedOrigins = (process.env.REACH_ALLOWED_ORIGINS || "").split(",").map(origin => origin.trim()).filter(Boolean),
   aiConfig = {
     baseUrl: process.env.TLT_AI_BASE_URL || "",
     model: process.env.TLT_AI_MODEL || "",
@@ -349,6 +350,7 @@ export function createAppServer({
   }
 } = {}) {
   const coursePath = path.join(dataDir, "course.json");
+  const allowedOriginSet = new Set(allowedOrigins);
 
   async function getCourse() {
     try {
@@ -366,6 +368,22 @@ export function createAppServer({
     server: createHttpServer(async (request, response) => {
       try {
         const url = new URL(request.url, "http://localhost");
+        const origin = request.headers.origin;
+        const originAllowed = Boolean(origin && allowedOriginSet.has(origin));
+        if (originAllowed) {
+          response.setHeader("access-control-allow-origin", origin);
+          response.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+          response.setHeader("access-control-allow-headers", "Content-Type, X-Instructor-Code");
+          response.setHeader("access-control-max-age", "600");
+          response.setHeader("vary", "Origin");
+        }
+        if (request.method === "OPTIONS") {
+          if (!originAllowed || !["/api/config", "/api/course", "/api/coach"].includes(url.pathname)) {
+            return jsonResponse(response, 403, { error: "Cross-origin request is not allowed." });
+          }
+          response.writeHead(204);
+          return response.end();
+        }
         if (request.method === "GET" && url.pathname === "/health") {
           return jsonResponse(response, 200, { status: "ok" });
         }
