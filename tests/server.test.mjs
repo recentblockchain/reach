@@ -44,14 +44,28 @@ after(async () => {
   await rm(dataDir, { recursive: true, force: true });
 });
 
-test("serves the student app and a sample course", async () => {
-  const [page, course] = await Promise.all([fetch(baseUrl), fetch(`${baseUrl}/api/course`)]);
+test("serves the student app and an unconfigured course workspace", async () => {
+  const [page, alias, course] = await Promise.all([
+    fetch(baseUrl),
+    fetch(`${baseUrl}/reach.html`),
+    fetch(`${baseUrl}/api/course`)
+  ]);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /REACH – Responsible Education through Adaptive and Collaborative Human-AI Learning/);
+  const html = await page.text();
+  assert.match(html, /REACH – Responsible Education through Adaptive and Collaborative Human-AI Learning/);
+  assert.equal(alias.status, 200);
+  assert.match(await alias.text(), /REACH – Responsible Education through Adaptive and Collaborative Human-AI Learning/);
   assert.equal(course.status, 200);
   const value = await course.json();
-  assert.equal(value.courseCode, "CMPSC 348");
-  assert.ok(value.modules.length > 0);
+  assert.equal(value.courseCode, "");
+  assert.equal(value.title, "");
+  assert.equal(value.modules.length, 0);
+});
+
+test("provides a health endpoint for hosted service monitoring", async () => {
+  const response = await fetch(`${baseUrl}/health`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "ok" });
 });
 
 test("requires the instructor code before publishing course content", async () => {
@@ -98,6 +112,105 @@ test("publishes readable course material and grounds the coach reply in it", asy
   assert.equal(reply.mode, "local-guided");
   assert.equal(reply.sources[0].source, "module-1.md");
   assert.match(reply.reply, /defining a useful question/);
+});
+
+test("infers course identity and syllabus details from an uploaded syllabus", async () => {
+  const syllabus = [
+    "# Course Title",
+    "Applied Statistics",
+    "Course Code",
+    "STAT 230",
+    "Instructor: Dr. Lee",
+    "",
+    "Course Description:",
+    "Explore statistical reasoning with real data.",
+    "",
+    "Learning Objectives:",
+    "- Interpret distributions using visual summaries.",
+    "- Explain uncertainty in a data-based conclusion.",
+    "",
+    "Course Schedule:",
+    "Week 1: Describing data",
+    "Week 2: Sampling and uncertainty",
+    "",
+    "Assessment Requirements:",
+    "Submit the final project with a written reflection.",
+    "",
+    "Grading Criteria:",
+    "Projects 60%; exams 40%."
+  ].join("\n");
+  const response = await fetch(`${baseUrl}/api/course`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-instructor-code": "test-instructor-code" },
+    body: JSON.stringify({
+      files: [{ name: "STAT_230_Syllabus.md", contentBase64: Buffer.from(syllabus).toString("base64") }]
+    })
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.course.title, "Applied Statistics");
+  assert.equal(result.course.courseCode, "STAT 230");
+  assert.equal(result.course.instructor, "Dr. Lee");
+  assert.equal(result.course.metadataSources.title, "syllabus");
+  assert.equal(result.course.metadataSources.courseCode, "syllabus");
+  assert.match(result.course.description, /statistical reasoning with real data/i);
+  assert.equal(result.course.objectives.length, 2);
+  assert.match(result.course.courseSchedule, /Week 2: Sampling and uncertainty/);
+  assert.match(result.course.assessmentRequirements, /written reflection/);
+  assert.match(result.course.gradingCriteria, /Projects 60%/);
+});
+
+test("updates instructor syllabus details without replacing existing modules", async () => {
+  const currentResponse = await fetch(`${baseUrl}/api/course`);
+  const current = await currentResponse.json();
+  const revisedSchedule = "Week 1: Revised course introduction";
+  const response = await fetch(`${baseUrl}/api/course`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-instructor-code": "test-instructor-code" },
+    body: JSON.stringify({
+      title: current.title,
+      courseCode: current.courseCode,
+      instructor: current.instructor,
+      description: current.description,
+      courseSchedule: revisedSchedule,
+      assessmentRequirements: current.assessmentRequirements,
+      gradingCriteria: current.gradingCriteria,
+      objectives: current.objectives.join("\n"),
+      files: []
+    })
+  });
+  assert.equal(response.status, 200);
+  const updated = await response.json();
+  assert.equal(updated.moduleCount, current.modules.length);
+  assert.equal(updated.course.title, current.title);
+  assert.equal(updated.course.courseSchedule, revisedSchedule);
+  assert.equal(updated.course.metadataSources.courseSchedule, "instructor");
+});
+
+test("refreshes syllabus-derived values on replacement while preserving instructor overrides", async () => {
+  const current = await (await fetch(`${baseUrl}/api/course`)).json();
+  const newSyllabus = "# Course Title: Applied Statistics II\nCourse Code: STAT 231\n\nCourse Description:\nUpdated course overview.";
+  const response = await fetch(`${baseUrl}/api/course`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-instructor-code": "test-instructor-code" },
+    body: JSON.stringify({
+      title: current.title,
+      courseCode: current.courseCode,
+      instructor: current.instructor,
+      description: current.description,
+      courseSchedule: current.courseSchedule,
+      assessmentRequirements: current.assessmentRequirements,
+      gradingCriteria: current.gradingCriteria,
+      objectives: current.objectives.join("\n"),
+      files: [{ name: "updated-syllabus.md", contentBase64: Buffer.from(newSyllabus).toString("base64") }]
+    })
+  });
+  assert.equal(response.status, 200);
+  const updated = await response.json();
+  assert.equal(updated.course.title, "Applied Statistics II");
+  assert.equal(updated.course.courseCode, "STAT 231");
+  assert.equal(updated.course.courseSchedule, current.courseSchedule);
+  assert.equal(updated.course.metadataSources.courseSchedule, "instructor");
 });
 
 test("extracts readable text from uploaded PDF files", async () => {

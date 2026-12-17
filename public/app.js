@@ -11,7 +11,8 @@ const state = {
   chat: [],
   activityHints: {},
   progress: null,
-  toastTimer: null
+  toastTimer: null,
+  syncWarningShown: false
 };
 const productTitle = "REACH – Responsible Education through Adaptive and Collaborative Human-AI Learning";
 
@@ -25,12 +26,6 @@ const viewNames = {
   capstone: "Capstone Project",
   progress: "Progress"
 };
-const defaultObjectives = [
-  "Understand the key ideas and vocabulary presented in the course.",
-  "Apply course concepts to examples and new situations.",
-  "Explain your reasoning and support it with course evidence."
-];
-
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -104,8 +99,10 @@ function recordLearningActivity() {
 }
 
 function coursePercent() {
-  const total = courseModules().length + 5;
-  return total ? Math.round(((state.progress.completedModules.length + state.progress.completedPhases.length) / total) * 100) : 0;
+  const total = courseModules().length + capstonePhases().length;
+  const completedModules = courseModules().filter(module => state.progress.completedModules.includes(module.id)).length;
+  const completedPhases = capstonePhases().filter(phase => state.progress.completedPhases.includes(phase.id)).length;
+  return total ? Math.round(((completedModules + completedPhases) / total) * 100) : 0;
 }
 
 function activeDays() {
@@ -119,15 +116,16 @@ function activeDays() {
 function updateShell() {
   const course = state.course;
   if (!course) return;
-  document.querySelector("#sidebar-course-title").textContent = course.title;
-  document.querySelector("#sidebar-course-code").textContent = course.courseCode || "Course workspace";
-  document.querySelector("#current-course").textContent = course.courseCode || "Course";
+  const courseTitle = course.title || "Course not published yet";
+  document.querySelector("#sidebar-course-title").textContent = courseTitle;
+  document.querySelector("#sidebar-course-code").textContent = course.courseCode || "Upload content to begin";
+  document.querySelector("#current-course").textContent = course.courseCode || "Course workspace";
   document.querySelector("#footer-course").textContent = `${courseModules().length} learning module${courseModules().length === 1 ? "" : "s"}`;
   document.querySelector("#module-nav-count").textContent = courseModules().length;
   document.querySelector("#current-crumb").textContent = viewNames[state.view];
   document.querySelector("#student-avatar").textContent = studentName().slice(0, 1).toUpperCase();
   document.querySelectorAll(".nav-item").forEach(link => link.classList.toggle("active", link.dataset.view === state.view));
-  document.title = `${viewNames[state.view]} · ${course.title} · ${productTitle}`;
+  document.title = `${viewNames[state.view]} · ${course.title || "Course not published"} · ${productTitle}`;
   const status = document.querySelector("#coach-status");
   status.classList.toggle("local", !state.config.aiReady);
   status.innerHTML = `<span class="status-dot"></span>${state.config.aiReady ? "AI coach ready" : "Local guided coach"}`;
@@ -144,7 +142,7 @@ function moduleRow(module, index) {
 
 function renderDashboard() {
   const modules = courseModules();
-  const completed = state.progress.completedModules.length;
+  const completed = modules.filter(module => state.progress.completedModules.includes(module.id)).length;
   const percent = coursePercent();
   const nextModule = modules.find(module => !state.progress.completedModules.includes(module.id)) ?? modules[0];
   return `
@@ -171,12 +169,12 @@ function renderDashboard() {
 
 function renderSyllabus() {
   const course = state.course;
-  const objectives = course.objectives?.length ? course.objectives : defaultObjectives;
+  const objectives = course.objectives ?? [];
   return `${pageHeading("COURSE OVERVIEW", "Syllabus", "Your course guide, learning objectives, and source materials—all in one place.", `<button class="button" type="button" data-action="manage-course">＋ Manage course content</button>`)}
     <div class="two-column">
       <div>
-        <section class="syllabus-hero"><span class="tag blue">${escapeHtml(course.courseCode || "COURSE")}</span><h2>${escapeHtml(course.title)}</h2><p>${escapeHtml(course.description || "A guided learning space built around your instructor-selected materials.")}</p>${course.instructor ? `<p style="margin-top:12px">Instructor · ${escapeHtml(course.instructor)}</p>` : ""}</section>
-        <section class="card card-pad" style="margin-top:15px"><div class="card-title-row"><div><h2>Course learning objectives</h2><p>By the end of this course, you will be able to:</p></div></div><ul class="objective-list">${objectives.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>
+        <section class="syllabus-hero"><span class="tag blue">${escapeHtml(course.courseCode || "COURSE")}</span><h2>${escapeHtml(course.title || "Course not published yet")}</h2><p>${escapeHtml(course.description || "Your instructor's uploaded syllabus and course materials will appear here after publication.")}</p>${course.instructor ? `<p style="margin-top:12px">Instructor · ${escapeHtml(course.instructor)}</p>` : ""}</section>
+        <section class="card card-pad" style="margin-top:15px"><div class="card-title-row"><div><h2>Course learning objectives</h2><p>Instructor-published objectives from the course syllabus.</p></div></div>${objectives.length ? `<ul class="objective-list">${objectives.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : `<p class="muted small">No learning objectives found yet. Upload a syllabus with an objectives section or add them in the instructor workspace.</p>`}</section>
         <section class="card card-pad" style="margin-top:15px"><div class="card-title-row"><div><h2>Course schedule and milestones</h2><p>Dates and checkpoints shared by your instructor.</p></div></div><div class="source-preview">${escapeHtml(course.courseSchedule || "No schedule has been published. The module list shows the recommended learning sequence.")}</div></section>
         <section class="card card-pad" style="margin-top:15px"><div class="card-title-row"><div><h2>Assessment expectations</h2><p>Instructor-published requirements and grading information.</p></div></div><div class="source-preview">${escapeHtml(course.assessmentRequirements || "No assessment requirements have been published.")}</div><h3 style="margin:15px 0 7px;font-size:12px">Grading criteria</h3><div class="source-preview">${escapeHtml(course.gradingCriteria || "No grading criteria have been published. Confirm expectations with your instructor.")}</div></section>
         <section class="card card-pad" style="margin-top:15px"><div class="card-title-row"><div><h2>Published course materials</h2><p>Each module links back to an instructor-provided source.</p></div><span class="tag">${courseModules().length} modules</span></div>
@@ -317,29 +315,58 @@ function renderActivities() {
     }).join("") || `<div class="empty-state"><strong>Activities will appear after upload</strong>Your instructor can publish reading material to create course-specific practice.</div>`}</div>`;
 }
 
-const phases = [
-  { title: "Define a meaningful question", desc: "Frame a question that can be investigated. Consider who is affected and what a useful result would change.", deliverable: "Problem statement" },
-  { title: "Understand the data", desc: "Explore a transportation or healthcare dataset. Document its source, population, variables, and limitations.", deliverable: "Data notes" },
-  { title: "Prepare and build", desc: "Plan a reproducible preparation workflow and compare a simple baseline with a suitable model.", deliverable: "Method and baseline" },
-  { title: "Evaluate responsibly", desc: "Select metrics aligned with the real decision. Check errors, assumptions, and who could be affected.", deliverable: "Evaluation reflection" },
-  { title: "Communicate and reflect", desc: "Present what your evidence supports, what remains uncertain, and what you recommend as a next step.", deliverable: "Project summary" }
-];
+function capstonePhases() {
+  const course = state.course ?? {};
+  const objectives = course.objectives ?? [];
+  const modules = courseModules();
+  const milestones = (course.courseSchedule ?? "").split(/\r?\n/).map(item => item.trim()).filter(Boolean);
+  const phaseId = (title, index) => `${index}:${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+
+  if (milestones.length) {
+    return milestones.map((title, index) => ({
+      id: phaseId(title, index),
+      title,
+      desc: `Use the published course materials${modules.length ? `, especially “${modules[Math.min(index, modules.length - 1)].title}”` : ""} to work toward this instructor milestone${objectives[index] ? ` and practice the objective “${objectives[index]}”` : ""}.`,
+      deliverable: "Milestone reflection"
+    }));
+  }
+  if (objectives.length) {
+    return objectives.map((objective, index) => ({
+      id: phaseId(objective, index),
+      title: `Learning objective ${index + 1}`,
+      desc: `Use evidence${modules.length ? ` from “${modules[index % modules.length].title}”` : " from your course materials"} to demonstrate this objective: ${objective}`,
+      deliverable: "Evidence and reflection"
+    }));
+  }
+  return [
+    { id: "workflow-0", title: "Frame a focused question", desc: "Choose a question that can be explored using ideas from the published course materials.", deliverable: "Question and goals" },
+    { id: "workflow-1", title: "Gather course evidence", desc: "Identify relevant instructor-provided sources and record the evidence that supports your thinking.", deliverable: "Evidence notes" },
+    { id: "workflow-2", title: "Connect course ideas", desc: "Apply and connect concepts from more than one course module where possible.", deliverable: "Concept map" },
+    { id: "workflow-3", title: "Evaluate your reasoning", desc: "Check assumptions, limitations, and the strength of the evidence you used.", deliverable: "Evaluation reflection" },
+    { id: "workflow-4", title: "Communicate and reflect", desc: "Summarize what the course evidence supports, what remains uncertain, and what you learned.", deliverable: "Project summary" }
+  ];
+}
 
 function renderCapstone() {
-  const done = state.progress.completedPhases.length;
-  return `${pageHeading("APPLY YOUR LEARNING", "Capstone Project", "A five-phase project exploring a real-world question with transportation or healthcare data. Use fictional, public, or instructor-approved data only.", `<span class="tag blue">${done} / 5 phases</span>`)}
+  const phases = capstonePhases();
+  const done = phases.filter(phase => state.progress.completedPhases.includes(phase.id)).length;
+  const phaseProgress = phases.length ? Math.round(done / phases.length * 100) : 0;
+  return `${pageHeading("APPLY YOUR LEARNING", "Capstone Project", "Work through milestones from your instructor's syllabus, or use a course-grounded project workflow when no milestones are published.", `<span class="tag blue">${done} / ${phases.length} phases</span>`)}
     <div class="two-column"><section class="phase-list">${phases.map((phase, index) => {
-      const isDone = state.progress.completedPhases.includes(index);
-      return `<article class="card phase-card${isDone ? " done" : ""}"><span class="phase-number">${isDone ? "✓" : String(index + 1).padStart(2, "0")}</span><div><h3>${escapeHtml(phase.title)}</h3><p>${escapeHtml(phase.desc)}</p><label class="select-label" for="reflection-${index}" style="margin-top:9px">Working notes · ${escapeHtml(phase.deliverable)}</label><textarea class="reflection-input" id="reflection-${index}" data-phase="${index}" maxlength="1600" placeholder="Capture your thinking here. These notes stay in this browser.">${escapeHtml(state.progress.reflections[index] ?? "")}</textarea></div><div class="phase-actions"><button class="button${isDone ? "" : " button-primary"}" type="button" data-action="phase-toggle" data-phase="${index}">${isDone ? "Completed" : "Complete phase"}</button></div></article>`;
-    }).join("")}</section><aside><div class="card phase-progress"><div class="card-title-row"><div><h2>Your project path</h2><p>Focus on evidence and reflection.</p></div></div><div class="progress-track"><div class="progress-fill" style="width:${done * 20}%"></div></div><div class="course-progress" style="margin-top:8px"><span>${done} phases completed</span><strong>${done * 20}%</strong></div><div class="grade-note" style="margin-top:15px">This is a planning space, not an assessment of sensitive personal data. Do not upload student records, identifiable health data, or restricted datasets.</div></div></aside></div>`;
+      const isDone = state.progress.completedPhases.includes(phase.id);
+      return `<article class="card phase-card${isDone ? " done" : ""}"><span class="phase-number">${isDone ? "✓" : String(index + 1).padStart(2, "0")}</span><div><h3>${escapeHtml(phase.title)}</h3><p>${escapeHtml(phase.desc)}</p><label class="select-label" for="reflection-${index}" style="margin-top:9px">Working notes · ${escapeHtml(phase.deliverable)}</label><textarea class="reflection-input" id="reflection-${index}" data-phase="${escapeHtml(phase.id)}" maxlength="1600" placeholder="Capture your thinking here. These notes stay in this browser.">${escapeHtml(state.progress.reflections[phase.id] ?? "")}</textarea></div><div class="phase-actions"><button class="button${isDone ? "" : " button-primary"}" type="button" data-action="phase-toggle" data-phase="${escapeHtml(phase.id)}">${isDone ? "Completed" : "Complete phase"}</button></div></article>`;
+    }).join("")}</section><aside><div class="card phase-progress"><div class="card-title-row"><div><h2>Your project path</h2><p>Focus on evidence and reflection.</p></div></div><div class="progress-track"><div class="progress-fill" style="width:${phaseProgress}%"></div></div><div class="course-progress" style="margin-top:8px"><span>${done} phases completed</span><strong>${phaseProgress}%</strong></div><div class="grade-note" style="margin-top:15px">Do not include personal, confidential, or restricted information in project notes.</div></div></aside></div>`;
 }
 
 function renderProgress() {
   const modules = courseModules();
+  const phases = capstonePhases();
+  const phaseCount = phases.length;
+  const completedPhases = phases.filter(phase => state.progress.completedPhases.includes(phase.id)).length;
   const percent = coursePercent();
   const rows = modules.map((module, index) => `<tr><td>${String(index + 1).padStart(2, "0")}</td><td>${escapeHtml(module.title)}</td><td>${escapeHtml(module.source)}</td><td>${state.progress.completedModules.includes(module.id) ? `<span class="tag green">Complete</span>` : `<span class="tag">In progress</span>`}</td></tr>`).join("");
   return `${pageHeading("YOUR LEARNING JOURNEY", "Progress", "A private snapshot of your activity on this device. These indicators are for learning—not grading.", `<button class="button button-danger" type="button" data-action="reset-progress">Reset my progress</button>`)}
-    <section class="progress-summary"><div class="card progress-overview"><div class="ring" style="--percent:${percent}%"><strong>${percent}%</strong></div><div><h3>Course progress</h3><p>${state.progress.completedModules.length} of ${modules.length} modules and ${state.progress.completedPhases.length} of 5 project phases complete.</p></div></div><div class="card progress-stat"><small>PRACTICE POINTS</small><strong>${state.progress.quizPoints}</strong></div><div class="card progress-stat"><small>ASSESSMENTS TRIED</small><strong>${state.progress.assessments}</strong></div><div class="card progress-stat"><small>LEARNING STREAK</small><strong>${state.progress.streak}d</strong></div></section>
+    <section class="progress-summary"><div class="card progress-overview"><div class="ring" style="--percent:${percent}%"><strong>${percent}%</strong></div><div><h3>Course progress</h3><p>${state.progress.completedModules.filter(id => modules.some(module => module.id === id)).length} of ${modules.length} modules and ${completedPhases} of ${phaseCount} course phases complete.</p></div></div><div class="card progress-stat"><small>PRACTICE POINTS</small><strong>${state.progress.quizPoints}</strong></div><div class="card progress-stat"><small>ASSESSMENTS TRIED</small><strong>${state.progress.assessments}</strong></div><div class="card progress-stat"><small>LEARNING STREAK</small><strong>${state.progress.streak}d</strong></div></section>
     <section class="card card-pad"><div class="card-title-row"><div><h2>Module progress</h2><p>Review a source or revisit a completed module whenever you need.</p></div></div><div class="table-wrap"><table class="progress-table"><thead><tr><th>#</th><th>MODULE</th><th>COURSE SOURCE</th><th>STATUS</th></tr></thead><tbody>${rows || `<tr><td colspan="4">No published modules yet.</td></tr>`}</tbody></table></div></section>
     <div class="grade-note" style="margin-top:14px">Progress is stored in this browser profile only. Your instructor does not receive these records. It may be lost if you clear browser storage or use another device.</div>`;
 }
@@ -365,16 +392,69 @@ function render() {
   }
 }
 
-function navigate(view) {
+async function refreshPublishedCourse() {
+  if (document.visibilityState === "hidden" || document.querySelector("#course-dialog").open) return;
+  if (document.activeElement?.matches("input, textarea, select")) return;
+  try {
+    const response = await fetch("/api/course", { cache: "no-store" });
+    if (!response.ok) throw new Error("Course refresh failed.");
+    const latest = await response.json();
+    const currentVersion = state.course?.updatedAt || JSON.stringify(state.course);
+    const latestVersion = latest.updatedAt || JSON.stringify(latest);
+    state.syncWarningShown = false;
+    if (latestVersion !== currentVersion) {
+      state.course = latest;
+      if (!courseModules().some(module => module.id === state.selectedModuleId)) state.selectedModuleId = null;
+      render();
+      showToast("Your instructor updated the course materials.");
+    }
+  } catch {
+    if (!state.syncWarningShown) {
+      state.syncWarningShown = true;
+      showToast("Course updates could not be checked. Your current view remains available.");
+    }
+  }
+}
+
+function navigate(view, moduleId = null) {
   if (!viewNames[view]) return;
   state.view = view;
+  if (view === "modules") state.selectedModuleId = courseModules().some(module => module.id === moduleId) ? moduleId : null;
+  else if (moduleId) state.selectedModuleId = moduleId;
   if (view === "assessments") state.assessmentResult = null;
-  history.replaceState(null, "", `#${view}`);
+  const moduleIndex = courseModules().findIndex(module => module.id === state.selectedModuleId);
+  const route = view === "modules" && moduleIndex >= 0 ? `${view}/${moduleIndex + 1}` : view;
+  history.replaceState(null, "", `#${route}`);
   document.querySelector("#sidebar").classList.remove("open");
   render();
   document.querySelector("#view-root").focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+function applyRouteFromHash() {
+  const [view, moduleReference] = window.location.hash.slice(1).split("/");
+  if (!viewNames[view]) {
+    state.view = "dashboard";
+    state.selectedModuleId = null;
+    return;
+  }
+  state.view = view;
+  if (view !== "modules") return;
+  if (!moduleReference) {
+    state.selectedModuleId = null;
+    return;
+  }
+  const module = /^\d+$/.test(moduleReference)
+    ? courseModules()[Number(moduleReference) - 1]
+    : courseModules().find(item => item.id === moduleReference);
+  state.selectedModuleId = module?.id ?? null;
+}
+
+window.addEventListener("hashchange", () => {
+  if (!state.course) return;
+  applyRouteFromHash();
+  render();
+});
 
 function showToast(message) {
   const toast = document.querySelector("#toast");
@@ -396,8 +476,27 @@ function openCourseDialog() {
   form.elements.namedItem("objectives").value = state.course?.objectives?.join("\n") ?? "";
   form.elements.namedItem("code").value = sessionStorage.getItem("tlt.instructorCode") ?? "";
   document.querySelector("#course-files").value = "";
-  document.querySelector("#selected-files").textContent = "No files selected";
+  updateUploadInstructions();
   document.querySelector("#course-dialog").showModal();
+}
+
+function updateUploadInstructions() {
+  const files = [...document.querySelector("#course-files").files];
+  const hasPublishedModules = courseModules().length > 0;
+  const helper = document.querySelector("#course-form-help");
+  const button = document.querySelector("#publish-course");
+  if (files.length) {
+    helper.textContent = "New uploads replace the current modules; matching syllabus details update unless you edit their fields.";
+    button.textContent = "Extract and publish";
+    return;
+  }
+  if (hasPublishedModules) {
+    helper.textContent = "No files selected: keep current modules and publish instructor detail updates only.";
+    button.textContent = "Update course details";
+    return;
+  }
+  helper.textContent = "Choose course content to create the first course.";
+  button.textContent = "Choose course materials";
 }
 
 function bytesToBase64(bytes) {
@@ -413,8 +512,8 @@ async function publishCourse(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const files = [...document.querySelector("#course-files").files];
-  if (!files.length) {
-    showToast("Choose at least one course material file.");
+  if (!files.length && !courseModules().length) {
+    showToast("Choose at least one course material file to create the first course.");
     return;
   }
   if (files.length > 20 || files.some(file => file.size > 8 * 1024 * 1024) || files.reduce((total, file) => total + file.size, 0) > 30 * 1024 * 1024) {
@@ -448,7 +547,7 @@ async function publishCourse(event) {
     showToast(error.message || "Course publishing failed. Try again.");
   } finally {
     button.disabled = false;
-    button.textContent = "Extract and publish";
+    updateUploadInstructions();
   }
 }
 
@@ -575,12 +674,10 @@ function handleAction(button) {
   if (action === "manage-course") openCourseDialog();
   if (action === "open-coach") navigate("coach");
   if (action === "open-module") {
-    state.selectedModuleId = button.dataset.id;
-    navigate("modules");
+    navigate("modules", button.dataset.id);
   }
   if (action === "back-modules") {
-    state.selectedModuleId = null;
-    render();
+    navigate("modules");
   }
   if (action === "toggle-module-complete") toggleModuleComplete(button.dataset.id);
   if (action === "module-coach" || action === "activity-coach") {
@@ -628,13 +725,13 @@ function handleAction(button) {
     showToast("Reflection marked as complete. Nice work.");
   }
   if (action === "phase-toggle") {
-    const index = Number(button.dataset.phase);
-    const textarea = document.querySelector(`#reflection-${index}`);
-    state.progress.reflections[index] = textarea?.value.trim() ?? "";
-    if (state.progress.completedPhases.includes(index)) {
-      state.progress.completedPhases = state.progress.completedPhases.filter(item => item !== index);
+    const phaseId = button.dataset.phase;
+    const textarea = [...document.querySelectorAll("[data-phase]")].find(element => element.dataset.phase === phaseId);
+    state.progress.reflections[phaseId] = textarea?.value.trim() ?? "";
+    if (state.progress.completedPhases.includes(phaseId)) {
+      state.progress.completedPhases = state.progress.completedPhases.filter(item => item !== phaseId);
     } else {
-      state.progress.completedPhases.push(index);
+      state.progress.completedPhases.push(phaseId);
       recordLearningActivity();
     }
     saveProgress();
@@ -663,19 +760,20 @@ async function initialize() {
   const nameInput = document.querySelector("#student-name");
   nameInput.value = localStorage.getItem("tlt.studentName") || "Learner";
   state.progress = loadProgress();
-  const hashView = window.location.hash.slice(1);
-  if (viewNames[hashView]) state.view = hashView;
   try {
     const [configResponse, courseResponse] = await Promise.all([fetch("/api/config"), fetch("/api/course")]);
     if (!configResponse.ok || !courseResponse.ok) throw new Error("The REACH classroom service did not respond.");
     state.config = await configResponse.json();
     state.course = await courseResponse.json();
     state.progress = loadProgress();
+    applyRouteFromHash();
     render();
+    window.setInterval(refreshPublishedCourse, 15_000);
   } catch (error) {
     document.querySelector("#view-root").innerHTML = `<div class="empty-state"><strong>REACH could not load course services</strong>${escapeHtml(error.message)}<br><br>Refresh this page or ask your instructor to check that the classroom server is running.</div>`;
     showToast("Could not connect to the course service.");
   }
+
 }
 
 document.addEventListener("click", event => {
@@ -713,7 +811,8 @@ document.addEventListener("change", event => {
     const files = [...event.target.files];
     document.querySelector("#selected-files").textContent = files.length
       ? `${files.length} file${files.length === 1 ? "" : "s"} selected · ${files.map(file => file.name).join(", ")}`
-      : "No files selected";
+      : courseModules().length ? "No files selected · current course modules will be kept" : "No files selected";
+    updateUploadInstructions();
   }
   if (event.target.id === "assessment-module") {
     state.selectedModuleId = event.target.value;

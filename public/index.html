@@ -63,8 +63,8 @@
     </div>
     <form id="course-form" class="course-form">
       <div class="form-grid">
-        <label>Course title<input name="title" required maxlength="120" placeholder="e.g. Data Science and Machine Learning"></label>
-        <label>Course code<input name="courseCode" maxlength="40" placeholder="e.g. CMPSC 348"></label>
+        <label>Course title <span class="muted">(optional; inferred from syllabus or file name)</span><input name="title" maxlength="120" placeholder="Leave blank to infer from uploaded content"></label>
+        <label>Course code <span class="muted">(optional; inferred from syllabus)</span><input name="courseCode" maxlength="40" placeholder="Leave blank to infer from uploaded content"></label>
         <label>Instructor name<input name="instructor" maxlength="100" placeholder="Optional"></label>
         <label>Instructor upload code<input name="code" required autocomplete="off" placeholder="Shown in the server terminal"></label>
       </div>
@@ -79,7 +79,7 @@
         <input id="course-files" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.odt,.odp,.ods,.epub,.rtf,.html,.htm,.md,.csv,.txt">
       </label>
       <div id="selected-files" class="selected-files" aria-live="polite">No files selected</div>
-      <div class="form-actions"><span class="form-help">Publishing replaces the course currently shown to students.</span><button class="button button-primary" type="submit" id="publish-course">Extract and publish</button></div>
+      <div class="form-actions"><span class="form-help" id="course-form-help">Choose course content to create the first course.</span><button class="button button-primary" type="submit" id="publish-course">Choose course materials</button></div>
     </form>
   </dialog>
 </body>
